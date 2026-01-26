@@ -26,7 +26,7 @@ int lvchp_tbuf_add(void *tbuf, const void *data, size_t n);
 int lvchp_tbuf_hash_sha256(void *tbuf, uint8_t out[32], int (*sha256_fn)(const uint8_t*, size_t, uint8_t[32]));
 
 static void usage(const char *p) {
-  fprintf(stderr, "Usage: %s --port <p> --cert <server.crt> --key <server.key> --ca <ca.crt> --cache <server.cache>\n", p);
+  fprintf(stderr, "Usage: %s --port <p> --cert <server.crt> --key <server.key> --ca <ca.crt> --cache <server.cache> [--csv server_mem.csv]\n", p);
   exit(1);
 }
 
@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
 
   int port = 0;
-  const char *cert_path=NULL, *key_path=NULL, *ca_path=NULL, *cache_path=NULL;
+  const char *cert_path=NULL, *key_path=NULL, *ca_path=NULL, *cache_path=NULL, *csv_path=NULL;
 
   for (int i=1;i<argc;i++) {
     if (!strcmp(argv[i],"--port") && i+1<argc) port=atoi(argv[++i]);
@@ -54,6 +54,7 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i],"--key") && i+1<argc) key_path=argv[++i];
     else if (!strcmp(argv[i],"--ca") && i+1<argc) ca_path=argv[++i];
     else if (!strcmp(argv[i],"--cache") && i+1<argc) cache_path=argv[++i];
+    else if (!strcmp(argv[i],"--csv") && i+1<argc) csv_path=argv[++i];
     else usage(argv[0]);
   }
   if (!port || !cert_path || !key_path || !ca_path || !cache_path) usage(argv[0]);
@@ -67,10 +68,19 @@ int main(int argc, char **argv) {
   if (lfd < 0) return 1;
   fprintf(stderr, "[LVCHP server] listen on %d\n", port);
 
+  int csvfd = -1;
+  if (csv_path) {
+    csvfd = csv_open_or_die(csv_path);
+    csv_write_line(csvfd, "conn,mode,bytes_tx,bytes_rx,rss_kb\n");
+  }
+
+  unsigned long long conn_id = 0;
   for (;;) {
     io_stats_t st = {0};
     int cfd = tcp_accept(lfd);
     if (cfd < 0) continue;
+    conn_id++;
+    const char *mode = "unknown";
 
     // read first frame: [type|payload...]
     uint8_t *msg=NULL; uint32_t mlen=0;
@@ -81,6 +91,7 @@ int main(int argc, char **argv) {
     lvchp_tbuf_add(tbuf, msg, mlen);
 
     if (mtype == MSG_CHLO_FH) {
+      mode = "fh";
       // payload: type(1) | client_id(32) | c_pub(32)
       if (mlen != 1 + LVCHP_ID_LEN + 32) { fprintf(stderr,"bad FH chlo\n"); goto done; }
       const uint8_t *client_id = msg+1;
@@ -176,6 +187,7 @@ int main(int argc, char **argv) {
       EVP_PKEY_free(s_priv);
 
     } else if (mtype == MSG_CHLO_CH) {
+      mode = "ch";
       // payload: type(1) | client_id(32) | cache_id(32) | c_pub(32)
       if (mlen != 1 + LVCHP_ID_LEN + 32 + 32) { fprintf(stderr,"bad CH chlo\n"); goto done; }
       const uint8_t *client_id = msg+1;
@@ -244,6 +256,18 @@ int main(int argc, char **argv) {
     }
 
 done:
+    if (csvfd >= 0) {
+      uint64_t rss_kb = process_rss_kb();
+      char line[128];
+      snprintf(line, sizeof(line),
+               "%llu,%s,%llu,%llu,%llu\n",
+               conn_id,
+               mode,
+               (unsigned long long)st.bytes_tx,
+               (unsigned long long)st.bytes_rx,
+               (unsigned long long)rss_kb);
+      csv_write_line(csvfd, line);
+    }
     free(msg);
     lvchp_tbuf_free(tbuf);
     close(cfd);
