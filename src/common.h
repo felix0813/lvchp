@@ -33,3 +33,4 @@ void bytes_to_hex(const uint8_t *in, size_t inlen, char *out_hex, size_t out_hex
 
 int csv_open_or_die(const char *path);
 void csv_write_line(int fd, const char *line);
+uint64_t process_rss_kb(void);

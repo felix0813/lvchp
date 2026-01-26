@@ -202,3 +202,20 @@ void csv_write_line(int fd, const char *line) {
   size_t n = strlen(line);
   if (write(fd, line, n) != (ssize_t)n) { perror("write csv"); exit(1); }
 }
+
+uint64_t process_rss_kb(void) {
+  FILE *f = fopen("/proc/self/status", "r");
+  if (!f) return 0;
+  char line[256];
+  uint64_t rss_kb = 0;
+  while (fgets(line, sizeof(line), f)) {
+    if (strncmp(line, "VmRSS:", 6) == 0) {
+      char *p = line + 6;
+      while (*p == ' ' || *p == '\t') p++;
+      rss_kb = (uint64_t)strtoull(p, NULL, 10);
+      break;
+    }
+  }
+  fclose(f);
+  return rss_kb;
+}

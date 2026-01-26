@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
   if (!host || !port || !ca_path || !mode || !cache_path || !csv_path) usage(argv[0]);
 
   int csvfd = csv_open_or_die(csv_path);
-  csv_write_line(csvfd, "round,proto,mode,handshake_time_us,bytes_tx,bytes_rx\n");
+  csv_write_line(csvfd, "round,proto,mode,handshake_time_us,bytes_tx,bytes_rx,rss_kb\n");
 
   lvchp_client_cache_t cc;
   lvchp_cache_load_client(cache_path, &cc);
@@ -211,13 +211,15 @@ int main(int argc, char **argv) {
     EVP_PKEY_free(c_priv);
     lvchp_tbuf_free(tbuf);
 
+    uint64_t rss_kb = process_rss_kb();
     char line[256];
     snprintf(line, sizeof(line),
-             "%d,LVCHP,%s,%llu,%llu,%llu\n",
+             "%d,LVCHP,%s,%llu,%llu,%llu,%llu\n",
              r, mode,
              (unsigned long long)(t1-t0),
              (unsigned long long)st.bytes_tx,
-             (unsigned long long)st.bytes_rx);
+             (unsigned long long)st.bytes_rx,
+             (unsigned long long)rss_kb);
     csv_write_line(csvfd, line);
   }
 
