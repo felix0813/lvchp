@@ -26,7 +26,7 @@ int lvchp_tbuf_add(void *tbuf, const void *data, size_t n);
 int lvchp_tbuf_hash_sha256(void *tbuf, uint8_t out[32], int (*sha256_fn)(const uint8_t*, size_t, uint8_t[32]));
 
 static void usage(const char *p) {
-  fprintf(stderr, "Usage: %s --port <p> --cert <server.crt> --key <server.key> --ca <ca.crt> --cache <server.cache> [--csv server_mem.csv]\n", p);
+  fprintf(stderr, "Usage: %s --port <p> --cert <server.crt> --key <server.key> --ca <ca.crt> --cache <server.cache> [--bind IP] [--max-conns N] [--csv server_mem.csv]\n", p);
   exit(1);
 }
 
@@ -46,7 +46,8 @@ int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
 
   int port = 0;
-  const char *cert_path=NULL, *key_path=NULL, *ca_path=NULL, *cache_path=NULL, *csv_path=NULL;
+  int max_conns = 0;
+  const char *bind_ip=NULL, *cert_path=NULL, *key_path=NULL, *ca_path=NULL, *cache_path=NULL, *csv_path=NULL;
 
   for (int i=1;i<argc;i++) {
     if (!strcmp(argv[i],"--port") && i+1<argc) port=atoi(argv[++i]);
@@ -54,6 +55,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i],"--key") && i+1<argc) key_path=argv[++i];
     else if (!strcmp(argv[i],"--ca") && i+1<argc) ca_path=argv[++i];
     else if (!strcmp(argv[i],"--cache") && i+1<argc) cache_path=argv[++i];
+    else if (!strcmp(argv[i],"--bind") && i+1<argc) bind_ip=argv[++i];
+    else if (!strcmp(argv[i],"--max-conns") && i+1<argc) max_conns=atoi(argv[++i]);
     else if (!strcmp(argv[i],"--csv") && i+1<argc) csv_path=argv[++i];
     else usage(argv[0]);
   }
@@ -64,9 +67,10 @@ int main(int argc, char **argv) {
     fprintf(stderr, "load cert/key failed\n"); return 1;
   }
 
-  int lfd = tcp_listen(NULL, port);
+  int lfd = tcp_listen(bind_ip, port);
   if (lfd < 0) return 1;
-  fprintf(stderr, "[LVCHP server] listen on %d\n", port);
+  fprintf(stderr, "[LVCHP server] listen on %s:%d max_conns=%d\n",
+          bind_ip ? bind_ip : "0.0.0.0", port, max_conns);
 
   int csvfd = -1;
   if (csv_path) {
@@ -271,5 +275,9 @@ done:
     free(msg);
     lvchp_tbuf_free(tbuf);
     close(cfd);
+
+    if (max_conns > 0 && (int)conn_id >= max_conns) break;
   }
+
+  close(lfd);
 }
