@@ -32,7 +32,7 @@ static void die_ssl(const char *msg) {
 static void usage(const char *p) {
 #ifdef TLS_SERVER
   fprintf(stderr,
-          "Usage: %s --port P --ver 12|13 --cert server.crt --key server.key --ca ca.crt [--no-resume]\n",
+          "Usage: %s --port P --ver 12|13 --cert server.crt --key server.key --ca ca.crt [--bind IP] [--max-conns N] [--no-resume]\n",
           p);
 #else
   fprintf(stderr,
@@ -144,6 +144,8 @@ int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);
 
   int port = 0, ver = 0, allow_resume = 1;
+  int max_conns = 0;
+  const char *bind_ip = NULL;
   const char *cert = NULL, *key = NULL, *ca = NULL;
 
   for (int i = 1; i < argc; i++) {
@@ -152,6 +154,8 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--cert") && i + 1 < argc) cert = argv[++i];
     else if (!strcmp(argv[i], "--key") && i + 1 < argc) key = argv[++i];
     else if (!strcmp(argv[i], "--ca") && i + 1 < argc) ca = argv[++i];
+    else if (!strcmp(argv[i], "--bind") && i + 1 < argc) bind_ip = argv[++i];
+    else if (!strcmp(argv[i], "--max-conns") && i + 1 < argc) max_conns = atoi(argv[++i]);
     else if (!strcmp(argv[i], "--no-resume")) allow_resume = 0;
     else usage(argv[0]);
   }
@@ -162,15 +166,18 @@ int main(int argc, char **argv) {
 
   SSL_CTX *ctx = make_ctx(1, ver, cert, key, ca, allow_resume);
 
-  int lfd = tcp_listen(NULL, port);
+  int lfd = tcp_listen(bind_ip, port);
   if (lfd < 0) return 1;
 
-  fprintf(stderr, "[TLS server] ver=%d listen=%d resume=%d\n", ver, port, allow_resume);
+  fprintf(stderr, "[TLS server] ver=%d listen=%s:%d resume=%d max_conns=%d\n",
+          ver, bind_ip ? bind_ip : "0.0.0.0", port, allow_resume, max_conns);
   fflush(stderr);
 
+  int conns = 0;
   for (;;) {
     int cfd = tcp_accept(lfd);
     if (cfd < 0) continue;
+    conns++;
 
     SSL *ssl = SSL_new(ctx);
     if (!ssl) die_ssl("SSL_new");
@@ -188,7 +195,11 @@ int main(int argc, char **argv) {
 
     SSL_free(ssl);
     close(cfd);
+
+    if (max_conns > 0 && conns >= max_conns) break;
   }
+
+  close(lfd);
 }
 
 #else // TLS_CLIENT
