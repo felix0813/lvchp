@@ -4,6 +4,7 @@ set -euo pipefail
 PORT_TLS12=44330
 PORT_TLS13=44331
 PORT_LVCHP=44440
+PORT_RTLS=44550
 
 ROUNDS_FULL=50
 ROUNDS_RESUME=200
@@ -82,6 +83,21 @@ run_all_local() {
   ./bin/lvchp_client --host 127.0.0.1 --port $PORT_LVCHP --ca certs/ca.crt --mode ch --rounds $ROUNDS_RESUME --cache out/lvchp_client.cache --csv out/lvchp_ch.csv
   kill $S6
 
+  echo "=== rTLS full (RFH) ==="
+  rm -f out/rtls_client.cache out/rtls_server.cache
+  ./bin/rtls_server --port $PORT_RTLS --cert certs/server.crt --key certs/server.key --ca certs/ca.crt --cache out/rtls_server.cache &
+  S7=$!
+  sleep 0.2
+  ./bin/rtls_client --host 127.0.0.1 --port $PORT_RTLS --ca certs/ca.crt --mode fh --rounds $ROUNDS_FULL --cache out/rtls_client.cache --csv out/rtls_fh.csv
+  kill $S7
+
+  echo "=== rTLS cached (RCH) ==="
+  ./bin/rtls_server --port $PORT_RTLS --cert certs/server.crt --key certs/server.key --ca certs/ca.crt --cache out/rtls_server.cache &
+  S8=$!
+  sleep 0.2
+  ./bin/rtls_client --host 127.0.0.1 --port $PORT_RTLS --ca certs/ca.crt --mode ch --rounds $ROUNDS_RESUME --cache out/rtls_client.cache --csv out/rtls_ch.csv
+  kill $S8
+
   echo "[DONE] CSV outputs under ./out/"
   ls -1 out/*.csv
 }
@@ -107,6 +123,13 @@ run_server() {
 
   echo "=== LVCHP cached (CH) (server) ==="
   ./bin/lvchp_server --bind "$BIND" --port $PORT_LVCHP --cert certs/server.crt --key certs/server.key --ca certs/ca.crt --cache out/lvchp_server.cache --max-conns $ROUNDS_RESUME
+
+  echo "=== rTLS full (RFH) (server) ==="
+  rm -f out/rtls_server.cache
+  ./bin/rtls_server --bind "$BIND" --port $PORT_RTLS --cert certs/server.crt --key certs/server.key --ca certs/ca.crt --cache out/rtls_server.cache --max-conns $ROUNDS_FULL
+
+  echo "=== rTLS cached (RCH) (server) ==="
+  ./bin/rtls_server --bind "$BIND" --port $PORT_RTLS --cert certs/server.crt --key certs/server.key --ca certs/ca.crt --cache out/rtls_server.cache --max-conns $ROUNDS_RESUME
 }
 
 run_client() {
@@ -136,6 +159,15 @@ run_client() {
   echo "=== LVCHP cached (CH) (client) ==="
   wait_for_port "$HOST" "$PORT_LVCHP"
   ./bin/lvchp_client --host "$HOST" --port $PORT_LVCHP --ca certs/ca.crt --mode ch --rounds $ROUNDS_RESUME --cache out/lvchp_client.cache --csv out/lvchp_ch.csv
+
+  echo "=== rTLS full (RFH) (client) ==="
+  rm -f out/rtls_client.cache
+  wait_for_port "$HOST" "$PORT_RTLS"
+  ./bin/rtls_client --host "$HOST" --port $PORT_RTLS --ca certs/ca.crt --mode fh --rounds $ROUNDS_FULL --cache out/rtls_client.cache --csv out/rtls_fh.csv
+
+  echo "=== rTLS cached (RCH) (client) ==="
+  wait_for_port "$HOST" "$PORT_RTLS"
+  ./bin/rtls_client --host "$HOST" --port $PORT_RTLS --ca certs/ca.crt --mode ch --rounds $ROUNDS_RESUME --cache out/rtls_client.cache --csv out/rtls_ch.csv
 
   echo "[DONE] CSV outputs under ./out/"
   ls -1 out/*.csv

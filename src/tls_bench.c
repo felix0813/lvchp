@@ -230,7 +230,7 @@ int main(int argc, char **argv) {
   SSL_CTX *ctx = make_ctx(0, ver, NULL, NULL, ca, resume);
 
   int csvfd = csv_open_or_die(csv);
-  csv_write_line(csvfd, "round,proto,mode,reused,handshake_time_us,bytes_tx,bytes_rx\n");
+  csv_write_line(csvfd, "round,proto,mode,reused,handshake_time_us,bytes_tx,bytes_rx,rss_kb\n");
 
   SSL_SESSION *sess = NULL;
 
@@ -281,13 +281,15 @@ int main(int argc, char **argv) {
     SSL_free(ssl);
     close(fd);
 
+    uint64_t rss_kb = process_rss_kb();
     char line[256];
     snprintf(line, sizeof(line),
-             "%d,TLS%d,%s,%d,%llu,%llu,%llu\n",
+             "%d,TLS%d,%s,%d,%llu,%llu,%llu,%llu\n",
              r, ver, (resume ? "resume" : "full"),
              reused,
              (unsigned long long)(t1 - t0),
-             0ULL, 0ULL);
+             0ULL, 0ULL,
+             (unsigned long long)rss_kb);
     csv_write_line(csvfd, line);
   }
 
